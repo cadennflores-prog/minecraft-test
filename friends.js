@@ -133,3 +133,117 @@
 		}, 400);
 	});
 })();
+
+// "Invite code" button on the game menu. The game only shows the code once, in chat,
+// so this remembers it for as long as your world is shared.
+(function() {
+	if(!window.ourMods.joinFriend) return;
+
+	let code = "";
+	let room = null; // the connection that keeps the world shared
+
+	function bytesOf(data) {
+		if(data instanceof ArrayBuffer) return new Uint8Array(data);
+		if(ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+		return null;
+	}
+	// The relay's answer is: 0, two numbers we don't need, how long the code is, the code
+	function readCode(data) {
+		const b = bytesOf(data);
+		if(!b || b.length < 5 || b[0] !== 0 || b[3] === 0 || b.length !== 4 + b[3]) return "";
+		const text = String.fromCharCode.apply(null, b.subarray(4));
+		return /^[\w-]+$/.test(text) ? text : "";
+	}
+	const send = WebSocket.prototype.send;
+	WebSocket.prototype.send = function(data) {
+		const socket = this;
+		const b = bytesOf(data);
+		if(b && b.length > 4 && b[0] === 0 && b[1] === 1 && b.length === 4 + b[3] && !socket.ourInvite) { // "I want to share a world"
+			socket.ourInvite = true;
+			socket.addEventListener("message", function read(e) {
+				const found = readCode(e.data);
+				if(!found) return;
+				socket.removeEventListener("message", read);
+				room = socket;
+				code = found;
+				update();
+			});
+			socket.addEventListener("close", function() {
+				if(room !== socket) return; // a newer code is already here
+				room = null;
+				code = "";
+				update();
+			});
+		}
+		return send.apply(socket, arguments);
+	};
+
+	const button = document.createElement("button");
+	button.id = "inviteButton";
+	button.type = "button";
+	button.hidden = true;
+	const box = document.createElement("div");
+	box.id = "inviteBox";
+	box.hidden = true;
+	box.setAttribute("role", "dialog");
+	box.setAttribute("aria-label", "Invite code");
+	box.innerHTML =
+		'<div id="inviteShared">' +
+		'<p>Your invite code</p>' +
+		'<p id="inviteCode"></p>' +
+		'<p>Your friend types it in the "Join a friend" box on the main menu. Keep your world open while they play.</p>' +
+		'<button id="inviteCopy" type="button">Copy code</button>' +
+		'</div>' +
+		'<div id="inviteHow">' +
+		'<p>No code yet. To get one:</p>' +
+		'<ol><li>Press <b>Open to LAN</b></li><li>Turn <b>Relay LAN</b> to <b>ON</b></li><li>Press <b>Apply Changes</b></li></ol>' +
+		'<p>Then come back to this menu to see your code.</p>' +
+		'</div>' +
+		'<button id="inviteClose" type="button">Close</button>';
+	const codeText = box.querySelector("#inviteCode");
+	const copy = box.querySelector("#inviteCopy");
+
+	function update() {
+		button.textContent = code ? "Invite code: " + code : "Invite code";
+		codeText.textContent = code;
+		copy.textContent = "Copy code";
+		box.querySelector("#inviteShared").hidden = !code;
+		box.querySelector("#inviteHow").hidden = !!code;
+	}
+	update();
+
+	button.addEventListener("click", function() {
+		button.blur(); // so the keyboard goes back to the game
+		update();
+		box.hidden = !box.hidden;
+	});
+	box.querySelector("#inviteClose").addEventListener("click", function() {
+		this.blur();
+		box.hidden = true;
+	});
+	copy.addEventListener("click", async function() {
+		copy.blur();
+		try {
+			await navigator.clipboard.writeText(code);
+			copy.textContent = "Copied!";
+		}catch(e) { // not allowed here, so select it for copying by hand
+			getSelection().selectAllChildren(codeText);
+			copy.textContent = "Couldn't copy. Write it down!";
+		}
+	});
+
+	let visiting = false; // on a server or in a friend's world, there is no code of yours
+	window.ourScreenHooks.push(function(screen, menuWidth) {
+		const name = screen ? screen.split(".").pop() : "";
+		if(name === "TitleScreen") visiting = false;
+		if(/Connect(ing)?Screen$/.test(name) && !/Disconnect/.test(name)) visiting = true;
+		const show = name === "PauseScreen" && !visiting;
+		if(show) {
+			const above = document.getElementById("fullscreenButton");
+			button.style.bottom = 34 * window.innerWidth / menuWidth + (above ? 50 : 0) + "px";
+			if(!button.isConnected) document.body.append(button, box);
+		}
+		button.hidden = !show;
+		box.hidden = true;
+	});
+})();

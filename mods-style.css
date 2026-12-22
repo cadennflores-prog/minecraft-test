@@ -155,8 +155,9 @@ html.touch #joinFriend input {
 	pointer-events: none;
 }
 
-/* Fullscreen button (computers) */
-#fullscreenButton {
+/* Fullscreen button (computers) and invite code button */
+#fullscreenButton,
+#inviteButton {
 	position: fixed;
 	z-index: 200;
 	right: 12px;
@@ -172,15 +173,77 @@ html.touch #joinFriend input {
 	cursor: pointer;
 }
 
-#fullscreenButton[hidden] {
+#fullscreenButton[hidden],
+#inviteButton[hidden],
+#inviteBox [hidden],
+#inviteBox[hidden] {
 	display: none;
 }
 
 #fullscreenButton:hover,
-#fullscreenButton:focus-visible {
+#fullscreenButton:focus-visible,
+#inviteButton:hover,
+#inviteButton:focus-visible,
+#inviteBox button:hover,
+#inviteBox button:focus-visible {
 	background-color: #7E88BF;
 	color: #FFFFA0;
 	outline: none;
+}
+
+#inviteBox {
+	position: fixed;
+	z-index: 201;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	box-sizing: border-box;
+	width: 340px;
+	max-width: calc(100vw - 20px);
+	max-height: calc(100vh - 20px);
+	overflow: auto;
+	padding: 16px;
+	border: 2px solid black;
+	background-color: rgba(20, 20, 20, 0.95);
+	color: white;
+	font: bold 15px/1.4 "Courier New", monospace;
+	text-align: center;
+}
+
+#inviteBox p {
+	margin: 0px 0px 10px 0px;
+}
+
+#inviteBox ol {
+	margin: 0px 0px 10px 0px;
+	padding-left: 32px;
+	text-align: left;
+}
+
+#inviteBox b {
+	color: #FFFFA0;
+}
+
+#inviteBox #inviteCode {
+	color: #FFFFA0;
+	font-size: 34px;
+	line-height: 1.2;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+#inviteBox button {
+	display: block;
+	width: 100%;
+	height: 42px;
+	margin: 8px 0px 0px 0px;
+	border: 2px solid black;
+	border-radius: 0px;
+	background-color: #6F6F6F;
+	color: white;
+	font: inherit;
+	cursor: pointer;
 }
 
 /* Log in and create account */
