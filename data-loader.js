@@ -1,7 +1,7 @@
 "use strict";
 
-// Each packed data file calls this. It puts the packed data on the page,
-// where unpack.js looks for it. Done this way (not with fetch) so the game
+// Each file in the data folder calls this. It puts the packed data on the page,
+// where game/unpack.js looks for it. Done this way (not with fetch) so the game
 // still works when index.html is opened with a double-click.
 function addGameData(id, sizes, text) {
 	const holder = document.createElement("script");
