@@ -1,7 +1,7 @@
 "use strict";
 
-// The space cutscene that plays while a new singleplayer world is being made.
-// Your player (with your own skin) flies through space to a block planet and dives in.
+// Outer space! Clicking Singleplayer shows your worlds as planets. Pick one, and your player
+// (with your own skin) flies there and dives in while the world loads. New worlds get a flight too.
 // Turn it off with worldCutscene in config.js.
 (function() {
 	if(!window.ourMods.worldCutscene) return;
@@ -10,7 +10,7 @@
 	// This runs in the background (a worker), so it stays smooth while the game is busy.
 	// It must not use anything from outside itself.
 	function spaceScene(canvas, start, tell) {
-		const FLIGHT = 6.4, DIVE = 2.9; // seconds; the flight gets longer if the world isn't ready
+		const MENU = !!start.menu, FLIGHT = MENU ? 5 : 6.4, DIVE = 2.9; // seconds; the flight gets longer if the world isn't ready
 		const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
 		if(!gl) throw new Error("no WebGL2");
 
@@ -173,49 +173,55 @@
 		const skin = texture(start.skin, 64, 64, gl.NEAREST);
 
 		// ---- the planet: a cube of blocks with seas, beaches, hills and snow. Every world gets its own ----
-		let nameNumber = 11;
-		for(const c of start.name) nameNumber = (nameNumber * 31 + c.codePointAt(0)) % 100003;
-		seed = nameNumber + 1;
-		const table = Array.from({ length: 4096 }, random);
-		const at3 = (x, y, z) => table[(x & 15) + (y & 15) * 16 + (z & 15) * 256];
-		function noise(x, y, z) {
-			const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
-			let sum = 0;
-			for(let q = 0; q < 8; ++q) {
-				const a = q & 1, b = (q >> 1) & 1, c = q >> 2;
-				const u = x - i, v = y - j, w = z - k;
-				sum += at3(i + a, j + b, k + c) * (a ? u : 1 - u) * (b ? v : 1 - v) * (c ? w : 1 - w);
+		function makePlanet(name) {
+			let nameNumber = 11;
+			for(const c of name) nameNumber = (nameNumber * 31 + c.codePointAt(0)) % 100003;
+			seed = nameNumber + 1;
+			const table = Array.from({ length: 4096 }, random);
+			const at3 = (x, y, z) => table[(x & 15) + (y & 15) * 16 + (z & 15) * 256];
+			function noise(x, y, z) {
+				const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+				let sum = 0;
+				for(let q = 0; q < 8; ++q) {
+					const a = q & 1, b = (q >> 1) & 1, c = q >> 2;
+					const u = x - i, v = y - j, w = z - k;
+					sum += at3(i + a, j + b, k + c) * (a ? u : 1 - u) * (b ? v : 1 - v) * (c ? w : 1 - w);
+				}
+				return sum;
 			}
-			return sum;
-		}
-		const HALF = 8, land = [], fluff = [];
-		const axes = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]]];
-		for(const [n, u, v] of axes) for(const side of [1, -1]) {
-			const spot = (h, a, b) => [0, 1, 2].map((i) => n[i] * side * h + u[i] * a + v[i] * b);
-			const tile = (out, a, b, low, high, color) => {
-				const c = [[a, b], [a + 1, b], [a + 1, b + 1], [a, b + 1]];
-				quad(out, c.map(([p, q]) => spot(high, p, q)), n.map((i) => i * side), null, color);
-				if(high <= low) return;
-				[[0, 1, v, -1], [1, 2, u, 1], [2, 3, v, 1], [3, 0, u, -1]].forEach(([i, j, dir, way]) => {
-					quad(out, [spot(low, ...c[i]), spot(low, ...c[j]), spot(high, ...c[j]), spot(high, ...c[i])], dir.map((d) => d * way), null, color.map((x) => x * 0.86));
-				});
-			};
-			for(let a = -HALF; a < HALF; ++a) for(let b = -HALF; b < HALF; ++b) {
-				const p = spot(HALF, a + 0.5, b + 0.5);
-				const ground = noise(p[0] * 0.23 + 20, p[1] * 0.23 + 20, p[2] * 0.23 + 20) * 0.7 + noise(p[0] * 0.55 + 40, p[1] * 0.55 + 40, p[2] * 0.55 + 40) * 0.3;
-				const cold = Math.abs(p[1]) / HALF + (random() - 0.5) * 0.16;
-				let high = 0, color = ground < 0.4 ? [0.03, 0.16, 0.78] : [0.10, 0.36, 0.95];
-				if(ground > 0.49) { high = 0.18; color = [0.93, 0.83, 0.36]; }
-				if(ground > 0.525) { high = 0.42; color = [0.16, 0.66, 0.14]; }
-				if(ground > 0.6) { high = 0.8; color = [0.07, 0.46, 0.10]; }
-				if(ground > 0.68) { high = 1.3; color = [0.50, 0.52, 0.56]; }
-				if(cold > 0.97 && ground > 0.42) { color = [0.88, 0.95, 1.0]; high = Math.max(high, 0.3); }
-				const shade = 0.88 + random() * 0.24;
-				tile(land, a, b, HALF, HALF + high, color.map((x) => x * shade));
-				if(noise(p[0] * 0.3 + 70, p[1] * 0.5 + 70, p[2] * 0.3 + 70) > 0.63) tile(fluff, a, b, HALF + 2.0, HALF + 2.35, [0.96, 0.98, 1]);
+			const HALF = 8, land = [], fluff = [];
+			const axes = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]]];
+			for(const [n, u, v] of axes) for(const side of [1, -1]) {
+				const spot = (h, a, b) => [0, 1, 2].map((i) => n[i] * side * h + u[i] * a + v[i] * b);
+				const tile = (out, a, b, low, high, color) => {
+					const c = [[a, b], [a + 1, b], [a + 1, b + 1], [a, b + 1]];
+					quad(out, c.map(([p, q]) => spot(high, p, q)), n.map((i) => i * side), null, color);
+					if(high <= low) return;
+					[[0, 1, v, -1], [1, 2, u, 1], [2, 3, v, 1], [3, 0, u, -1]].forEach(([i, j, dir, way]) => {
+						quad(out, [spot(low, ...c[i]), spot(low, ...c[j]), spot(high, ...c[j]), spot(high, ...c[i])], dir.map((d) => d * way), null, color.map((x) => x * 0.86));
+					});
+				};
+				for(let a = -HALF; a < HALF; ++a) for(let b = -HALF; b < HALF; ++b) {
+					const p = spot(HALF, a + 0.5, b + 0.5);
+					const ground = noise(p[0] * 0.23 + 20, p[1] * 0.23 + 20, p[2] * 0.23 + 20) * 0.7 + noise(p[0] * 0.55 + 40, p[1] * 0.55 + 40, p[2] * 0.55 + 40) * 0.3;
+					const cold = Math.abs(p[1]) / HALF + (random() - 0.5) * 0.16;
+					let high = 0, color = ground < 0.4 ? [0.03, 0.16, 0.78] : [0.10, 0.36, 0.95];
+					if(ground > 0.49) { high = 0.18; color = [0.93, 0.83, 0.36]; }
+					if(ground > 0.525) { high = 0.42; color = [0.16, 0.66, 0.14]; }
+					if(ground > 0.6) { high = 0.8; color = [0.07, 0.46, 0.10]; }
+					if(ground > 0.68) { high = 1.3; color = [0.50, 0.52, 0.56]; }
+					if(cold > 0.97 && ground > 0.42) { color = [0.88, 0.95, 1.0]; high = Math.max(high, 0.3); }
+					const shade = 0.88 + random() * 0.24;
+					tile(land, a, b, HALF, HALF + high, color.map((x) => x * shade));
+					if(noise(p[0] * 0.3 + 70, p[1] * 0.5 + 70, p[2] * 0.3 + 70) > 0.63) tile(fluff, a, b, HALF + 2.0, HALF + 2.35, [0.96, 0.98, 1]);
+				}
 			}
+			return { land: mesh(land), clouds: mesh(fluff) };
 		}
-		const planet = mesh(land), clouds = mesh(fluff);
+
+		const planets = {}; // made when first needed
+		const planetOf = (name) => planets[name] || (planets[name] = makePlanet(name));
+		if(!MENU) planetOf(start.name);
 
 		// ---- stars, dust and floating blocks ----
 		function points(count, make) {
@@ -255,7 +261,8 @@
 			}
 			const draw = gl.createFramebuffer(), stores = [gl.createRenderbuffer(), gl.createRenderbuffer()];
 			gl.bindFramebuffer(gl.FRAMEBUFFER, draw);
-			const smoothing = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+			const can = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA8, gl.SAMPLES);
+			const smoothing = can && can.length ? Math.min(4, can[0]) : 0;
 			[[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].forEach(([kind, place], i) => {
 				gl.bindRenderbuffer(gl.RENDERBUFFER, stores[i]);
 				gl.renderbufferStorageMultisample(gl.RENDERBUFFER, smoothing, kind, W, H);
@@ -317,8 +324,8 @@
 		}
 		function drawBar(label, part, show) {
 			if(show <= 0) return;
-			const k = Math.max(1, Math.round(Math.min(W / 260, H / 200)));
-			const wide = Math.min(240, Math.floor(W / k) - 16), tall = 22, percent = Math.floor(part * 100) + "%";
+			const k = Math.max(1, Math.round(Math.min(wantW / 260, wantH / 200)));
+			const wide = Math.min(240, Math.floor(wantW / k) - 16), tall = 22, percent = Math.floor(part * 100) + "%";
 			const key = label + percent + k + wide;
 			if(key !== barShown) {
 				barShown = key;
@@ -337,9 +344,9 @@
 				pen.fillStyle = "#4be070";
 				pen.fillRect(k, 13 * k, full, 2 * k);
 				if(barTexture) gl.deleteTexture(barTexture);
-				barTexture = texture(new Uint8Array(pen.getImageData(0, 0, paper.width, paper.height).data.buffer), paper.width, paper.height, gl.NEAREST);
+				barTexture = texture(new Uint8Array(pen.getImageData(0, 0, paper.width, paper.height).data.buffer), paper.width, paper.height, sharp < 1 ? gl.LINEAR : gl.NEAREST);
 			}
-			const w = wide * k / W, h = tall * k * 2 / H, y = -1 + 2 * 0.09;
+			const w = wide * k / wantW, h = tall * k * 2 / wantH, y = -1 + 2 * 0.09;
 			gl.useProgram(flat.p);
 			gl.uniform4f(flat.u.box, -w, y, w, y + h);
 			gl.uniform1f(flat.u.show, show);
@@ -353,27 +360,56 @@
 		// ---- one picture ----
 		const SUN = unit([-0.56, 0.3, -0.77]), FRONT = unit([-0.62, 0.52, 0.58]);
 		let time = 0, progress = 0, ready = false, dive = -1, travel = 0, ended = false;
+		// The menu: where each planet is on the screen, which one you point at, and which one you picked
+		let spots = start.spots || null, hover = -2, picked = -1, focus = 0, closing = false, flying = -1, away = 0, plusGrow = 0;
+		const homeName = start.name;
+		const mix3 = (a, b, k) => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
 		function draw() {
 			resize();
 			const d = dive < 0 ? 0 : clamp(dive / DIVE);
-			const swing = smooth(2.1, 5.6, time);
+			const swing = MENU ? 1 : smooth(2.1, 5.6, time);
 			const rush = d * d * d;
 
 			// The camera starts in front of the player, swings round the side and ends up behind
 			const tall = H > W ? 1.35 : 1;
 			const angle = mix(-0.3 + time * 0.09, 2.72 + Math.sin(time * 0.35) * 0.12, swing);
 			const far = mix(mix(4.6, 5.2, swing), 4.4, d) * tall;
-			const eye = [Math.sin(angle) * far, mix(0.25, 1.5, swing) + Math.sin(time * 0.6) * 0.12, -Math.cos(angle) * far];
-			const planetAt = [-1.6 * (1 - d), 0.9 * (1 - d) - 0.4, -mix(mix(120, 38, smooth(0, 1, progress)), 11, Math.pow(d, 1.5))];
-			const ahead = smooth(3.5, 6, time); // look at the player first, then at where they're going
+			let eye = [Math.sin(angle) * far, mix(0.25, 1.5, swing) + Math.sin(time * 0.6) * 0.12, -Math.cos(angle) * far];
+			const planetAt = [-1.6 * (1 - d), 0.9 * (1 - d) - 0.4, -mix(mix(MENU ? 74 : 120, 38, smooth(0, 1, progress)), 11, Math.pow(d, 1.5))];
+			const ahead = MENU ? 1 : smooth(3.5, 6, time); // look at the player first, then at where they're going
 			const look = [mix(0, -0.5, ahead), mix(-0.1, 0.45, ahead) * (1 - d), mix(0, -9, ahead)];
-			const back = unit(sub(eye, look)), right = unit(cross([Math.sin(time * 0.4) * 0.05, 1, 0], back)), up = cross(back, right);
+			let back = unit(sub(eye, look));
+			const fov = mix(1.02, 1.3, rush) * (H > W ? 1.15 : clamp(2.1 / (W / H))), tan = Math.tan(fov / 2);
+			let sunAt = SUN.map((x) => x * 150), sunSize = 21, place = null, body0 = [0, 0, 0], facing = 0, leave = 1;
+			if(MENU) { // blend from the menu's view to the flight's view
+				leave = smooth(0, 1.9, away);
+				const w = tan * W / H, start0 = [2.1, 1.5, 4.7];
+				place = (spot, far) => [start0[0] + spot.x * w * far, start0[1] + spot.y * tan * far, start0[2] - far];
+				let eye0 = [start0[0] + Math.sin(time * 0.23) * 0.25, start0[1] + Math.sin(time * 0.31) * 0.15, start0[2]];
+				body0 = place(spots.player, spots.player.far);
+				facing = 2.62;
+				if(focus > 0 && spots.planets[picked]) { // closer to the planet you picked
+					const f = smooth(0, 1, focus), to = place(spots.planets[picked], 30 + picked * 3);
+					const left = (start0[2] - to[2]) * 0.58, m = spots.focusPlayer;
+					const near = [to[0] - spots.focus.x * w * left, to[1] - spots.focus.y * tan * left, to[2] + left];
+					eye0 = mix3(eye0, near, f);
+					body0 = mix3(body0, [near[0] + m.x * w * m.far, near[1] + m.y * tan * m.far, near[2] - m.far], f);
+					facing = mix(facing, 0.35, f);
+				}
+				eye = mix3(eye0, eye, leave);
+				back = unit(mix3([0, 0, 1], back, leave));
+				sunAt = mix3(place(spots.sun, 130), sunAt, leave);
+				sunSize = mix(15, 21, leave);
+				body0 = body0.map((x) => x * (1 - leave));
+				facing *= 1 - leave;
+			}
+			const sunDirection = unit(sub(sunAt, eye));
+			const right = unit(cross([Math.sin(time * 0.4) * 0.05, 1, 0], back)), up = cross(back, right);
 			const dot = (a) => -(a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]);
 			const turn = new Float32Array([right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0, 0, 0, 0, 1]);
 			const placed = new Float32Array(turn);
 			placed.set([dot(right), dot(up), dot(back)], 12);
-			const fov = mix(1.02, 1.3, rush) * (H > W ? 1.15 : 1);
-			const lens = perspective(fov, W / H, 0.1, 400), view = mul(lens, placed), tan = Math.tan(fov / 2);
+			const lens = perspective(fov, W / H, 0.1, 400), view = mul(lens, placed);
 
 			gl.bindFramebuffer(gl.FRAMEBUFFER, buffers.draw);
 			gl.viewport(0, 0, W, H);
@@ -384,7 +420,7 @@
 			gl.uniform3f(sky.u.right, ...right.map((x) => x * tan * W / H));
 			gl.uniform3f(sky.u.up, ...up.map((x) => x * tan));
 			gl.uniform3f(sky.u.ahead, ...back.map((x) => -x));
-			gl.uniform3f(sky.u.sun, ...SUN);
+			gl.uniform3f(sky.u.sun, ...sunDirection);
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
 
 			gl.enable(gl.BLEND);
@@ -411,13 +447,34 @@
 				gl.drawArrays(gl.TRIANGLES, 0, shape.n);
 			};
 			// The sun, planet, its clouds, and a little moon
-			put(cube, all(move(...SUN.map((x) => x * 150)), turnY(0.5 + time * 0.05), turnX(0.35), size(21, 21, 21)), [1, 0.98, 0.93], 1);
+			put(cube, all(move(...sunAt), turnY(0.5 + time * 0.05), turnX(0.35), size(sunSize, sunSize, sunSize)), [1, 0.98, 0.93], 1);
 			const spin = time * 0.11 * (1 - d * 0.7);
-			const world = all(move(...planetAt), turnX(0.5), turnY(spin));
 			gl.uniform3f(solid.u.sun, ...FRONT); // lit from our side too, or we'd only see its dark half
-			put(planet, world);
-			put(clouds, mul(world, turnY(Math.sin(time * 0.1) * 0.05)));
-			put(cube, all(move(planetAt[0] + 21, planetAt[1] + 7, planetAt[2] - 6), turnY(time * 0.2), turnX(0.4), size(3, 3, 3)), [0.62, 0.66, 0.78]);
+			const drawPlanet = (name, where, big, turned) => {
+				const p = planetOf(name), world = all(move(...where), turnX(0.5), turnY(spin + turned), size(big, big, big));
+				put(p.land, world);
+				put(p.clouds, mul(world, turnY(Math.sin(time * 0.1) * 0.05)));
+			};
+			if(!MENU) drawPlanet(homeName, planetAt, 1, 0);
+			else {
+				spots.planets.forEach((spot, i) => {
+					const far = 30 + i * 3, to = place(spot, far), mine = i === flying;
+					if(!mine && leave > 0.98) return;
+					spot.grow = mix(spot.grow || 0, hover === i ? 1 : 0, 0.18);
+					to[1] += Math.sin(time * 0.7 + i * 2) * 0.12;
+					const big = spot.r * tan * far / 9.6 * (1 + spot.grow * 0.12);
+					drawPlanet(spot.name, mine ? mix3(to, planetAt, leave) : to, mine ? mix(big, 1, leave) : big * (1 - leave), i * 1.3);
+				});
+				if(leave < 0.98) { // the green plus for a new world
+					plusGrow = mix(plusGrow, hover === -1 ? 1 : 0, 0.18);
+					const big = spots.plus.r * tan * 34 / 1.5 * (1 + plusGrow * 0.2) * (1 - leave), at = all(move(...place(spots.plus, 34)), turnY(Math.sin(time * 0.8) * 0.5), turnZ(Math.sin(time * 0.5) * 0.12));
+					for(const [a, b] of [[3, 1], [1, 3]]) {
+						put(cube, all(at, size(a * big, b * big, big)), [0.10, 0.88, 0.42], 1);
+						put(cube, all(at, size(a * big * 0.8, b * big * (a > b ? 0.4 : 0.8) * (a > b ? 1 : 1), big * 1.1), size(a > b ? 1 : 0.5, 1, 1)), [0.8, 1, 0.88], 1);
+					}
+				}
+			}
+			if(leave > 0.5) put(cube, all(move(planetAt[0] + 21, planetAt[1] + 7, planetAt[2] - 6), turnY(time * 0.2), turnX(0.4), size(3, 3, 3)), [0.62, 0.66, 0.78]);
 			for(const r of rocks) {
 				const z = (r.z + travel * 0.8) % 70 - 60;
 				put(cube, all(move(r.x, r.y, z), turnX(r.a + time * 0.5), turnY(r.b + time * 0.4), size(r.s, r.s, r.s)), r.c);
@@ -433,11 +490,11 @@
 			gl.bindTexture(gl.TEXTURE_2D, skin);
 			gl.uniform1i(solid.u.skin, 0);
 			gl.uniform1f(solid.u.useSkin, 1);
-			gl.uniform3f(solid.u.sun, ...unit([Math.sin(angle - 0.7), 0.8, -Math.cos(angle - 0.7)]));
-			const lean = mix(mix(0.22, 0.85, swing), 1.35, smooth(0, 0.6, d));
+			gl.uniform3f(solid.u.sun, ...unit(mix3([-0.45, 0.6, 0.9], [Math.sin(angle - 0.7), 0.8, -Math.cos(angle - 0.7)], leave)));
+			const lean = mix(mix(0.22, MENU ? mix(0.12, 0.85, leave) : 0.85, swing), 1.35, smooth(0, 0.6, d));
 			const wave = Math.sin(time * 1.9), wave2 = Math.sin(time * 1.4 + 1);
-			const body = all(move(Math.sin(time * 0.8) * 0.12, Math.sin(time * 1.1) * 0.1 - rush, -rush * 16), turnZ(Math.sin(time * 0.7) * 0.16 + d * 1.2), turnX(-lean), size(0.115, 0.115, 0.115));
-			const wings = 1.32 - smooth(0.05, 0.6, d) * 0.95;
+			const body = all(move(body0[0] + Math.sin(time * 0.8) * 0.12, body0[1] + Math.sin(time * 1.1) * 0.1 - rush, body0[2] - rush * 16), turnY(facing), turnZ(Math.sin(time * 0.7) * 0.16 + d * 1.2), turnX(-lean), size(0.115, 0.115, 0.115));
+			const wings = (MENU ? mix(0.75, 1.32, leave) : 1.32) - smooth(0.05, 0.6, d) * 0.95;
 			put(parts.body, body);
 			put(parts.head, all(body, move(0, 6, 0), turnX(lean * 0.62 + wave2 * 0.05), turnY(Math.sin(time * 0.5) * 0.18)));
 			put(parts.rightArm, all(body, move(4, 5, 0), turnZ(wings + wave * 0.12), turnX(0.12 + wave2 * 0.12)));
@@ -492,7 +549,7 @@
 			gl.uniform1f(finish.u.white, smooth(0.62, 0.97, d));
 			gl.uniform1f(finish.u.dark, smooth(0, 0.7, time));
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
-			if(dive < 0) drawBar("Flying to " + start.name, progress, smooth(0.4, 1, time));
+			if(dive < 0) drawBar("Flying to " + start.name, progress, MENU ? smooth(0.5, 1.2, away) : smooth(0.4, 1, time));
 			else drawBar("Entering the world", smooth(0, 0.85, d), 1 - smooth(0.75, 0.95, d));
 		}
 
@@ -503,15 +560,19 @@
 			const now = performance.now(), real = last ? (now - last) / 1000 : 0, step = Math.min(real, 0.12);
 			last = now;
 			time += step;
-			travel += step * (dive < 0 ? 9 : 9 + dive * 24);
+			if(MENU) focus = clamp(focus + (picked >= 0 && !closing ? step : -step) / 0.8);
+			if(flying >= 0) away += step;
+			const clock = MENU ? away : time; // how long the flight has taken
+			travel += step * (dive < 0 ? (MENU ? mix(1.2, 14, smooth(0, 2, away)) : 9) : 9 + dive * 24);
 			if(dive >= 0) dive += step;
-			else if(ready && time > FLIGHT - 1.4) { // the world is done: fill the bar, then dive
+			else if(MENU && flying < 0) progress = 0;
+			else if(ready && clock > FLIGHT - 1.4) { // the world is done: fill the bar, then dive
 				progress = Math.min(1, progress + step * 0.55);
-				if(progress >= 1 && time >= FLIGHT) dive = 0;
-			}else progress = Math.max(progress, 0.93 * (1 - Math.exp(-time / 8)));
+				if(progress >= 1 && clock >= FLIGHT) dive = 0;
+			}else progress = Math.max(progress, 0.93 * (1 - Math.exp(-clock / (MENU ? 6 : 8))));
 			if(++frames > 8) { // lower the picture quality on slow computers
 				slow = mix(slow, real, 0.12);
-				if(slow > 0.036 && sharp > 0.4 && frames > 24) { sharp *= 0.8; frames = 9; slow = 0.02; }
+				if(slow > 0.036 && sharp > 0.55 && frames > 24) { sharp *= 0.8; frames = 9; slow = 0.02; }
 			}
 			draw();
 			if(frames === 1) tell("started");
@@ -528,12 +589,21 @@
 			if(message.type === "ready") ready = true;
 			if(message.type === "name" && message.name) { start.name = message.name; }
 			if(message.type === "stop") ended = true;
-			if(message.type === "jump") { time = message.time; if(message.dive !== undefined) { progress = 1; dive = message.dive; } }
+			if(message.type === "spots") spots = message.spots;
+			if(message.type === "hover") hover = message.at;
+			if(message.type === "pick" && flying < 0) {
+				if(message.at >= 0 && message.at !== picked && focus > 0) focus = 0;
+				if(message.at >= 0) picked = message.at;
+				else closing = true;
+				if(message.at >= 0) closing = false;
+			}
+			if(message.type === "fly") { start.name = message.name; picked = flying = message.at; closing = false; }
+			if(message.type === "jump") { time = message.time; if(message.away !== undefined) away = message.away; if(message.focus !== undefined) focus = message.focus; if(message.dive !== undefined) { progress = 1; dive = message.dive; } }
 		};
 	}
 
 	// ==== YOUR SKIN ====
-	function readTags(b) { // the game saves your profile in Minecraft's own format
+	function readTags(b) { // the game saves your profile and worlds in Minecraft's own format
 		const v = new DataView(b.buffer, b.byteOffset, b.byteLength), td = new TextDecoder();
 		let at = 0;
 		const text = function() { const n = v.getUint16(at); at += 2 + n; return td.decode(b.subarray(at - n, at)); };
@@ -541,7 +611,8 @@
 			if(type === 1) return v.getInt8(at++);
 			if(type === 2) { at += 2; return v.getInt16(at - 2); }
 			if(type === 3) { at += 4; return v.getInt32(at - 4); }
-			if(type === 4 || type === 6) { at += 8; return null; }
+			if(type === 4) { at += 8; return Number(v.getBigInt64(at - 8)); }
+			if(type === 6) { at += 8; return null; }
 			if(type === 5) { at += 4; return null; }
 			if(type === 7) { const n = v.getInt32(at); at += 4 + n; return b.subarray(at - n, at); }
 			if(type === 8) return text();
@@ -595,32 +666,75 @@
 		return { skin: new Uint8Array(pen.getImageData(0, 0, 64, 64).data.buffer), slim: built[number].slim };
 	}
 
-	// ==== PLAYING IT ====
-	let show = null; // the cutscene that is playing now
+	// ==== YOUR WORLDS ====
+	async function getWorlds() { // newest first, the same order as the game's own list
+		const name = "_net_lax1dude_eaglercraft_v1_8_internal_PlatformFilesystem_1_8_8_" + (window.eaglercraftXOpts.worldsDB || "worlds");
+		const db = await new Promise(function(yes, no) {
+			const q = indexedDB.open(name);
+			q.onupgradeneeded = function() { q.transaction.abort(); }; // no worlds yet, so don't make an empty one
+			q.onsuccess = function() { yes(q.result); };
+			q.onerror = function() { no(q.error); };
+		});
+		try {
+			const read = function(path) {
+				return new Promise(function(yes, no) {
+					const q = db.transaction("filesystem").objectStore("filesystem").get([path]);
+					q.onsuccess = function() { yes(q.result ? new Uint8Array(q.result.data) : null); };
+					q.onerror = function() { no(q.error); };
+				});
+			};
+			const list = await read("worlds_list.txt");
+			const folders = list ? new TextDecoder().decode(list).split(/[\r\n]+/).filter(Boolean) : [];
+			const worlds = [];
+			for(const folder of folders) {
+				const packed = await read("worlds/" + folder + "/level.dat") || await read("worlds/" + folder + "/level.dat_old");
+				if(!packed) continue;
+				const bytes = packed[0] === 0x1F && packed[1] === 0x8B
+					? new Uint8Array(await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()) : packed;
+				const d = readTags(bytes).Data;
+				const hard = d.hardcore || d.difficulty_settings && d.difficulty_settings.hardcore;
+				worlds.push({ folder: folder, name: d.LevelName || folder, played: d.LastPlayed || 0, cheats: !!d.allowCommands,
+					mode: hard ? "Hardcore" : ["Survival", "Creative", "Adventure", "Spectator"][d.GameType] || "Survival" });
+			}
+			return worlds.sort(function(a, b) { return b.played - a.played || (a.folder < b.folder ? -1 : 1); });
+		}finally { db.close(); }
+	}
+
+	// ==== THE PICTURE ON THE PAGE ====
+	let show = null; // the menu or flight that is on the screen now
 
 	function pictureSize() { // never more than 720p
 		const w = window.innerWidth, h = window.innerHeight, k = Math.min(1.5, Math.sqrt(1280 * 720 / (w * h)));
 		return { width: Math.round(w * k), height: Math.round(h * k) };
 	}
-	async function play(name) {
-		const me = show = { ready: false, name: name, send: null, worker: null };
-		const box = me.box = document.createElement("div");
-		box.id = "cutscene";
-		const skip = document.createElement("button");
-		skip.type = "button";
-		skip.id = "cutsceneSkip";
-		skip.textContent = "Skip";
-		skip.addEventListener("click", function() { close(me); });
-		box.append(skip);
+	function element(tag, id, text, click) {
+		const e = document.createElement(tag);
+		if(id) e.id = id;
+		if(text) e.textContent = text;
+		if(click) { e.type = "button"; e.addEventListener("click", click); }
+		return e;
+	}
+	async function play(name, options) {
+		const me = show = { ready: false, name: name, send: null, worker: null, waiting: [] };
+		me.tell = function(m) { if(me.send) me.send(m); else me.waiting.push(m); };
+		const box = me.box = element("div", "cutscene");
+		me.skip = element("button", "cutsceneSkip", "Skip", function() { close(me); });
+		box.append(me.skip);
+		if(options) options.setUp(me);
 		document.body.append(box);
 
 		try {
 			const skin = await getSkin();
 			if(show !== me) return;
 			const start = Object.assign({ name: me.name || "your new world", font: new Blob([fromBase64(window.ourCutsceneData.font)], { type: "image/png" }) }, skin, pictureSize());
+			if(options) { start.menu = true; start.spots = me.spots(); }
 			const heard = function(what) {
 				if(what === "done") close(me);
 				else if(what !== "started") throw new Error(what);
+			};
+			const connect = function(send) {
+				me.send = send;
+				me.waiting.splice(0).forEach(send);
 			};
 			const newCanvas = function() {
 				const old = box.querySelector("canvas");
@@ -631,9 +745,8 @@
 			};
 			const here = function() { // older browsers: run it on the page instead
 				if(show !== me || me.closing) return;
-				try { me.send = spaceScene(newCanvas(), start, function(what) { heard(what); }); }
+				try { connect(spaceScene(newCanvas(), start, heard)); }
 				catch(e) { console.warn("Cutscene: this device can't show it", e); close(me); }
-				if(me.send && me.ready) me.send({ type: "ready" });
 			};
 			const canvas = newCanvas();
 			if(!canvas.transferControlToOffscreen) here();
@@ -644,18 +757,20 @@
 				const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
 				const worker = me.worker = new Worker(url);
 				URL.revokeObjectURL(url);
+				const sent = []; // so nothing is lost if it has to move to the page
 				const fail = function(why) {
 					console.warn("Cutscene: running it on the page instead,", why);
 					worker.terminate();
 					me.worker = null;
+					me.send = null;
+					me.waiting = sent;
 					here();
 				};
 				worker.onmessage = function(e) { if(String(e.data).startsWith("error")) fail(e.data); else heard(e.data); };
 				worker.onerror = function(e) { fail(e.message); };
 				const half = canvas.transferControlToOffscreen();
 				worker.postMessage({ canvas: half, start: start }, [half]);
-				me.send = function(m) { worker.postMessage(m); };
-				if(me.ready) me.send({ type: "ready" });
+				connect(function(m) { sent.push(m); worker.postMessage(m); });
 			}
 		}catch(e) {
 			console.warn("Cutscene: something went wrong, skipping it", e);
@@ -667,6 +782,7 @@
 		me.closing = true;
 		if(show === me) show = null;
 		me.box.classList.add("leaving"); // fades out
+		if(me.box.contains(document.activeElement)) document.activeElement.blur();
 		setTimeout(function() {
 			if(me.worker) me.worker.terminate();
 			else if(me.send) me.send({ type: "stop" });
@@ -674,31 +790,273 @@
 		}, now ? 0 : 900);
 	}
 
-	// ==== WHEN TO PLAY IT ====
+	// ==== WORKING THE GAME'S OWN MENUS ====
+	// The real world list is still there behind the planets. These press its buttons for you.
+	let screenName = "", screenWidth = 1, screenHeight = 1, screenSince = 0;
+	let passing = false; // true while one of our own presses goes through to the game
+	const wait = function(ms) { return new Promise(function(r) { setTimeout(r, ms); }); };
+	function pass(target, e) {
+		passing = true;
+		try { target.dispatchEvent(e); }finally { passing = false; }
+	}
+	async function pressKey(code, which) {
+		for(const type of ["keydown", "keyup"]) {
+			const e = new KeyboardEvent(type, { code: code, key: code, bubbles: true, cancelable: true });
+			Object.defineProperty(e, "which", { value: which });
+			Object.defineProperty(e, "keyCode", { value: which });
+			pass(window, e);
+			await wait(35);
+		}
+	}
+	async function clickAt(x, y) { // in the game's menu pixels
+		const canvas = document.querySelector("canvas._eaglercraftX_canvas_element");
+		const r = canvas.getBoundingClientRect();
+		const at = { bubbles: true, cancelable: true, view: window, button: 0,
+			clientX: r.left + x * r.width / screenWidth, clientY: r.top + y * r.height / screenHeight };
+		for(const type of ["mousemove", "mousedown", "mouseup"]) {
+			pass(canvas, new MouseEvent(type, at));
+			await wait(120);
+		}
+	}
+	async function until(test, seconds, me) {
+		for(let i = 0; i < seconds * 20; ++i) {
+			if(show !== me) throw new Error("closed");
+			if(test()) return;
+			await wait(50);
+		}
+		throw new Error("timed out on " + screenName);
+	}
+	async function listOpen(me) { // the game's world list, and it has had time to fill in
+		await until(function() { return screenName === "SelectWorldScreen" && performance.now() - screenSince > 700; }, 60, me);
+	}
+	async function selectWorld(me, number) {
+		await listOpen(me);
+		for(let i = 0; i <= number; ++i) await pressKey("ArrowDown", 40);
+		await wait(120);
+	}
+
+	// ==== THE PLANET MENU ====
+	// Places on the screen: -1 to 1 from left to right and from bottom to top. r is the size.
+	const WIDE = {
+		sun: { x: 0.02, y: 0.62 }, plus: { x: -0.74, y: 0.42, r: 0.10 }, player: { x: 0.76, y: -0.14, far: 6.4 },
+		focus: { x: 0.36, y: 0.02 }, focusPlayer: { x: 0.80, y: -0.42, far: 6 },
+		places: [{ x: 0.12, y: -0.16, r: 0.25 }, { x: -0.36, y: 0.12, r: 0.17 }, { x: 0.44, y: 0.42, r: 0.14 }, { x: -0.72, y: -0.32, r: 0.15 }, { x: -0.28, y: -0.46, r: 0.13 }]
+	};
+	const TALL = {
+		sun: { x: -0.1, y: 0.80 }, plus: { x: -0.56, y: 0.52, r: 0.055 }, player: { x: 0.5, y: -0.62, far: 10.5 },
+		focus: { x: 0, y: 0.34 }, focusPlayer: { x: 0.62, y: 0.02, far: 9 },
+		places: [{ x: -0.02, y: 0.16, r: 0.12 }, { x: 0.55, y: 0.5, r: 0.075 }, { x: -0.52, y: -0.2, r: 0.085 }, { x: 0.5, y: -0.16, r: 0.075 }]
+	};
+	const SHORT = { // phones held sideways
+		sun: { x: 0.04, y: 0.9 }, plus: { x: -0.84, y: 0.28, r: 0.13 }, player: { x: 0.83, y: -0.1, far: 6.6 },
+		focus: { x: 0.36, y: 0.02 }, focusPlayer: { x: 0.80, y: -0.42, far: 6 },
+		places: [{ x: -0.52, y: 0.26, r: 0.25 }, { x: -0.17, y: 0.26, r: 0.22 }, { x: 0.18, y: 0.26, r: 0.22 }, { x: 0.52, y: 0.26, r: 0.2 }]
+	};
+	function openMenu(worlds) {
+		play("", { setUp: function(me) {
+			const box = me.box;
+			let page = 0, picked = -1; // picked counts from the first world on this page
+			me.menu = true;
+			me.skip.hidden = true;
+			box.classList.add("menu");
+			const layout = function() { return window.innerWidth < window.innerHeight ? TALL : window.innerHeight < 430 ? SHORT : WIDE; };
+			const perPage = function() { return layout().places.length; };
+			const here = function() { return worlds.slice(page * perPage(), (page + 1) * perPage()); };
+			me.spots = function() {
+				const l = layout();
+				return { sun: l.sun, plus: l.plus, player: l.player, focus: l.focus, focusPlayer: l.focusPlayer,
+					planets: here().map(function(w, i) { return Object.assign({ name: w.folder }, l.places[i]); }) };
+			};
+			const title = element("h1", "spaceTitle", "Choose a world");
+			const map = element("div", "spaceMap");
+			const bar = element("div", "spaceBar");
+			const panel = element("div", "spacePanel");
+			panel.hidden = true;
+			panel.setAttribute("role", "dialog");
+			panel.setAttribute("aria-label", "World");
+
+			function button(place, label, small, at, click) {
+				const b = element("button", "", "", click);
+				b.className = "planet" + (at < 0 ? " plus" : "");
+				const size = Math.max(48, place.r * window.innerHeight * (at < 0 ? 1.8 : 1.5));
+				b.style.width = b.style.height = size + "px";
+				b.style.left = (place.x + 1) * 50 + "%";
+				b.style.top = (1 - place.y) * 50 + "%";
+				const text = element("span", "", label);
+				if(small) text.append(element("small", "", small));
+				b.append(text);
+				const point = function(on) { return function() { me.tell({ type: "hover", at: on ? at : -2 }); }; };
+				b.addEventListener("mouseenter", point(true));
+				b.addEventListener("focus", point(true));
+				b.addEventListener("mouseleave", point(false));
+				b.addEventListener("blur", point(false));
+				map.append(b);
+			}
+			function draw() {
+				map.textContent = "";
+				const l = layout();
+				button(l.plus, "New world", "", -1, create);
+				here().forEach(function(w, i) { button(l.places[i], w.name, w.mode, i, function() { pick(i); }); });
+				const pages = Math.ceil(worlds.length / perPage());
+				before.hidden = after.hidden = pages < 2;
+				before.disabled = page === 0;
+				after.disabled = page >= pages - 1;
+			}
+			function turn(by) {
+				page += by;
+				me.tell({ type: "spots", spots: me.spots() });
+				draw();
+			}
+			const before = element("button", "", "< Newer", function() { turn(-1); });
+			const after = element("button", "", "Older >", function() { turn(1); });
+			bar.append(element("button", "", "Back", back), before, after, element("button", "", "Normal list", function() {
+				plainList = true;
+				close(me);
+			}));
+			const name = element("h2"), about = element("p"), when = element("p");
+			const go = element("button", "spacePlay", "Play", fly);
+			panel.append(name, about, when, go,
+				element("button", "", "Edit or delete", edit),
+				element("button", "", "Back", unpick));
+			box.append(title, map, bar, panel);
+			draw();
+
+			function pick(i) {
+				const w = here()[i];
+				picked = i;
+				name.textContent = w.name;
+				about.textContent = w.mode + " Mode" + (w.cheats ? ", Commands" : "");
+				when.textContent = w.played ? "Last played " + new Date(w.played).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "Not played yet";
+				panel.hidden = false;
+				map.hidden = bar.hidden = title.hidden = true;
+				me.tell({ type: "pick", at: i });
+				me.tell({ type: "hover", at: -2 });
+				go.focus({ preventScroll: true });
+			}
+			function unpick() {
+				picked = -1;
+				panel.hidden = true;
+				map.hidden = bar.hidden = title.hidden = false;
+				me.tell({ type: "pick", at: -1 });
+			}
+			me.escape = function() { if(picked >= 0) unpick(); else back(); };
+			const trouble = function(e) { // show the game's own list, which always works
+				if(e.message === "closed") return;
+				console.warn("Planet menu:", e);
+				plainList = true;
+				close(me);
+			};
+			function busy() {
+				panel.hidden = map.hidden = bar.hidden = title.hidden = true;
+			}
+			function fly() {
+				const at = picked, w = here()[at], number = page * perPage() + at;
+				busy();
+				me.flying = true;
+				me.name = w.name;
+				me.skip.hidden = false;
+				me.tell({ type: "fly", at: at, name: w.name });
+				(async function() {
+					await selectWorld(me, number);
+					await pressKey("Enter", 13);
+					await until(function() { return screenName !== "SelectWorldScreen"; }, 6, me);
+				})().catch(trouble);
+			}
+			function edit() { // the game's own list, with this world already selected
+				const number = page * perPage() + picked;
+				busy();
+				(async function() {
+					await selectWorld(me, number);
+					plainList = true;
+					close(me);
+				})().catch(trouble);
+			}
+			function create() {
+				busy();
+				(async function() {
+					await listOpen(me);
+					await clickAt(screenWidth / 2 + 79, screenHeight - 42); // Create New World
+					await until(function() { return screenName === "EaglerCreateWorldSelectionScreen"; }, 6, me);
+					await wait(500);
+					await clickAt(screenWidth / 2, screenHeight / 4 + 33); // Create New World again
+					await until(function() { return screenName === "CreateWorldScreen"; }, 20, me);
+				})().catch(trouble);
+			}
+			function back() {
+				busy();
+				(async function() {
+					await listOpen(me);
+					await pressKey("Escape", 27);
+					await until(function() { return screenName !== "SelectWorldScreen"; }, 4, me);
+				})().catch(trouble);
+			}
+			me.resized = function() {
+				if(me.flying) return;
+				if(picked >= 0) unpick();
+				page = Math.min(page, Math.ceil(worlds.length / perPage()) - 1);
+				me.tell({ type: "spots", spots: me.spots() });
+				draw();
+			};
+		} });
+	}
+
+	// ==== WHEN TO SHOW IT ====
 	let making = false; // on the "Create New World" screens
 	let newName = "";
+	let plainList = false; // you asked for the game's normal list; planets come back after the main menu
+	let joiningFriend = false; // the "Join a friend" box is using these menus
+	let opening = false;
 	const LOADING = /^(GenericMessageScreen|ProgressScreen|EaglerIntegratedServerBusyScreen|LevelLoadingScreen|ReceivingLevelScreen)$/;
-	window.ourScreenHooks.push(function(screen) {
-		const name = screen ? screen.split(".").pop() : "";
-		if(show) {
+	const MENUS = /^(GenericMessageScreen|EaglerIntegratedServerStartupScreen|SelectWorldScreen|EaglerCreateWorldSelectionScreen)$/;
+
+	async function maybeOpenMenu() {
+		if(opening || show || plainList || joiningFriend) return;
+		opening = true;
+		try {
+			const worlds = await getWorlds();
+			if(worlds.length && !show && MENUS.test(screenName)) openMenu(worlds);
+		}catch(e) {
+			console.warn("Planet menu: using the normal list,", e);
+		}
+		opening = false;
+	}
+	window.addEventListener("submit", function(e) {
+		if(e.target.id === "joinFriend") joiningFriend = /^[\w-]+$/.test(e.target.querySelector("input").value.trim());
+	}, true);
+
+	window.ourScreenHooks.push(function(screen, menuWidth, menuHeight) {
+		const before = screenName;
+		const name = screenName = screen ? screen.split(".").pop() : "";
+		screenWidth = menuWidth;
+		screenHeight = menuHeight;
+		if(name !== before) screenSince = performance.now();
+		if(name === "TitleScreen") plainList = joiningFriend = false;
+
+		if(show && show.menu && !show.flying) {
+			if(!MENUS.test(name)) close(show);
+		}else if(show) {
 			if(name === "") {
 				show.ready = true;
-				if(show.send) show.send({ type: "ready" });
-			}else if(!LOADING.test(name) && !(show.ready && name === "PauseScreen")) close(show, true); // an error or another menu
-			return;
+				show.tell({ type: "ready" });
+			}else if(show.menu && !show.left && name === "SelectWorldScreen") { /* about to press Play */ }
+			else if(LOADING.test(name)) show.left = true;
+			else if(!(show.ready && name === "PauseScreen") && !(show.menu && !show.left && MENUS.test(name))) close(show, true); // an error or another menu
+			if(show) return;
 		}
+
 		if(name === "CreateWorldScreen") { making = true; newName = ""; }
 		else if(name === "" || /^(TitleScreen|SelectWorldScreen|EaglerCreateWorldSelectionScreen)$/.test(name)) making = false;
 		else if(making && /^(EaglerIntegratedServerBusyScreen|LevelLoadingScreen)$/.test(name)) {
 			making = false;
 			play(newName);
 		}
+		if(name === "SelectWorldScreen" || name === "EaglerIntegratedServerStartupScreen" && before === "TitleScreen") maybeOpenMenu();
 	});
 
 	// The game tells its world maker the new world's name; listen in so the bar can show it
 	const post = Worker.prototype.postMessage;
 	Worker.prototype.postMessage = function(m) {
-		if((making || (show && !show.name)) && m && m.ch === "~!IPC" && m.dat) {
+		if((making || (show && !show.menu && !show.name)) && m && m.ch === "~!IPC" && m.dat) {
 			try {
 				const b = m.dat instanceof ArrayBuffer ? new Uint8Array(m.dat) : new Uint8Array(m.dat.buffer, m.dat.byteOffset, m.dat.byteLength);
 				const length = b[1] << 8 | b[2];
@@ -706,7 +1064,7 @@
 					newName = new TextDecoder().decode(b.subarray(3, 3 + length));
 					if(show && !show.name) {
 						show.name = newName;
-						if(show.send) show.send({ type: "name", name: newName });
+						show.tell({ type: "name", name: newName });
 					}
 				}
 			}catch(e) { /* the bar just won't have a name */ }
@@ -714,20 +1072,26 @@
 		return post.apply(this, arguments);
 	};
 
-	// Keys and clicks must not reach the game behind the cutscene
-	for(const type of ["keydown", "mousedown", "mousemove", "wheel", "pointerdown", "pointermove", "touchstart", "touchmove"]) {
+	// Keys and clicks must not reach the game behind the picture
+	for(const type of ["keydown", "keypress", "mousedown", "mousemove", "wheel", "pointerdown", "pointermove", "touchstart", "touchmove"]) {
 		window.addEventListener(type, function(e) {
-			if(!show) return;
+			if(!show || passing) return;
 			if(type === "keydown" && (e.code === "F11" || e.code === "F12" || e.ctrlKey || e.metaKey)) return;
 			e.stopImmediatePropagation();
-			if(type === "keydown" && !e.repeat && e.code === "Escape") close(show);
-			if(type === "keydown" || type === "wheel") e.preventDefault();
+			const menu = show.menu && !show.flying;
+			if(type === "keydown" && !e.repeat && e.code === "Escape") {
+				if(menu) show.escape();
+				else close(show);
+			}
+			if(type === "wheel" || type === "keydown" && !menu) e.preventDefault(); // Tab and Enter still work on our buttons
 		}, { capture: true, passive: false });
 	}
 	window.addEventListener("resize", function() {
-		if(show && show.send) show.send(Object.assign({ type: "size" }, pictureSize()));
+		if(!show) return;
+		show.tell(Object.assign({ type: "size" }, pictureSize()));
+		if(show.resized) show.resized();
 	});
-	window.ourCutscene = { play: play, close: function() { if(show) close(show); }, send: function(m) { if(show && show.send) show.send(m); } }; // for testing from the console
+	window.ourCutscene = { play: play, openMenu: openMenu, close: function() { if(show) close(show); }, send: function(m) { if(show) show.tell(m); } }; // for testing from the console
 })();
 
 // The skins you can pick in the game and its letters, packed. No need to edit this part.
