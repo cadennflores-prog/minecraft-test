@@ -9,7 +9,7 @@
 
 	const LIST_KEY = "ourMods.accounts";
 	const NOW_KEY = "ourMods.loggedIn";
-	const GUEST_KEY = "ourMods.guestName";
+	const GUEST_KEY = "ourMods.guest";
 	const ROUNDS = 310000;
 
 	function load() {
@@ -173,6 +173,112 @@
 		bar.hidden = !show;
 	});
 
+	// ---- The name in the game ----
+	// The game keeps two: ".username" is shown on your own screen, and the one in the
+	// player profile (".p", saved with your skin and cape) is what servers see.
+	const te = new TextEncoder();
+	const td = new TextDecoder();
+
+	// Finds the name inside the saved profile (Minecraft's NBT format). Returns where
+	// its text starts and how long it is, or null.
+	function findName(b) {
+		const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+		let at = 0;
+		const text = function() {
+			const n = v.getUint16(at);
+			at += 2 + n;
+			return td.decode(b.subarray(at - n, at));
+		};
+		const sizes = [0, 1, 2, 4, 8, 4, 8];
+		function skip(type) {
+			if(type <= 6) at += sizes[type];
+			else if(type === 7) at += 4 + v.getInt32(at);
+			else if(type === 8) at += 2 + v.getUint16(at);
+			else if(type === 9) {
+				const of = b[at];
+				const n = v.getInt32(at + 1);
+				at += 5;
+				for(let i = 0; i < n; i++) skip(of);
+			}else if(type === 10) {
+				for(let t; (t = b[at++]) !== 0;) { text(); skip(t); }
+			}else if(type === 11) at += 4 + 4 * v.getInt32(at);
+			else if(type === 12) at += 4 + 8 * v.getInt32(at);
+			else throw new Error("unknown profile data");
+		}
+		if(b[at++] !== 10) throw new Error("unknown profile data");
+		text();
+		for(let t; (t = b[at++]) !== 0;) {
+			const tag = text();
+			if(t === 8 && tag === "username") return { start: at + 2, length: v.getUint16(at) };
+			skip(t);
+		}
+		return null;
+	}
+	function newProfile() { // no skin or cape picked yet
+		const out = [10, 0, 0];
+		const add = function(type, tag, value) { out.push(type, 0, tag.length, ...te.encode(tag), ...value); };
+		add(9, "capes", [0, 0, 0, 0, 0]);
+		add(3, "presetCape", [0, 0, 0, 0]);
+		add(3, "customCape", [255, 255, 255, 255]);
+		add(9, "skins", [0, 0, 0, 0, 0]);
+		add(8, "username", [0, 0]);
+		add(3, "presetSkin", [0, 0, 0, 0]);
+		add(3, "customSkin", [255, 255, 255, 255]);
+		out.push(0);
+		return Uint8Array.from(out);
+	}
+	async function pipe(bytes, stream) {
+		return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+	}
+	function toLongText(bytes) { // skins can be too big for toText
+		let out = "";
+		for(let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+		return btoa(out);
+	}
+
+	async function usePlayerName(name) {
+		const prefix = window.eaglercraftXOpts.localStorageNamespace || "_eaglercraftX";
+		const profileKey = prefix + ".p";
+		let bytes = null;
+		let zipped = false;
+		let place = null;
+		try {
+			const saved = localStorage.getItem(profileKey);
+			if(saved) {
+				bytes = toBytes(saved);
+				zipped = bytes[0] === 31 && bytes[1] === 139;
+				if(zipped) bytes = await pipe(bytes, new DecompressionStream("gzip"));
+				place = findName(bytes);
+			}else {
+				bytes = newProfile();
+				place = findName(bytes);
+			}
+		}catch(e) {
+			console.warn("Accounts: could not read the player profile", e);
+		}
+
+		// Guests get back the name they had before anyone logged in
+		const isAccount = function(n) { return load().has(idOf(n)); };
+		let before = place ? td.decode(bytes.subarray(place.start, place.start + place.length)) : "";
+		if(!before) try { before = atob(localStorage.getItem(prefix + ".username") || ""); }catch(e) { /* not plain */ }
+		if(before && !isAccount(before)) localStorage.setItem(GUEST_KEY, before);
+		if(!name) {
+			const guest = localStorage.getItem(GUEST_KEY);
+			name = guest && !isAccount(guest) ? guest : "Guest_" + (1000000 + Math.floor(Math.random() * 9000000));
+		}
+
+		localStorage.setItem(prefix + ".username", btoa(name));
+		if(!place) return; // leave a profile we can't read alone
+		const text = te.encode(name);
+		const next = new Uint8Array(bytes.length - place.length + text.length);
+		next.set(bytes.subarray(0, place.start));
+		next[place.start - 2] = text.length >> 8;
+		next[place.start - 1] = text.length & 255;
+		next.set(text, place.start);
+		next.set(bytes.subarray(place.start + place.length), place.start + text.length);
+		localStorage.setItem(profileKey, toLongText(zipped ? await pipe(next, new CompressionStream("gzip")) : next));
+	}
+
 	const ready = window.fpsBoostReady;
 	window.fpsBoostReady = (async function() {
 		await ready; // storage.js has picked where this game saves by now
@@ -180,16 +286,6 @@
 		const name = current() || await ask();
 		bar.firstChild.textContent = name || "Guest";
 		bar.lastChild.textContent = name ? "Log out" : "Log in";
-		// Play under the account's name. Guests get back the name they had before.
-		const nameKey = (window.eaglercraftXOpts.localStorageNamespace || "_eaglercraftX") + ".username";
-		const saved = localStorage.getItem(nameKey);
-		let isAccount = false;
-		try { isAccount = !!saved && load().has(idOf(atob(saved))); }catch(e) { /* not a plain name */ }
-		if(saved && !isAccount) localStorage.setItem(GUEST_KEY, saved);
-		if(name) localStorage.setItem(nameKey, btoa(name));
-		else if(isAccount) {
-			const guest = localStorage.getItem(GUEST_KEY);
-			if(guest) localStorage.setItem(nameKey, guest); else localStorage.removeItem(nameKey);
-		}
+		await usePlayerName(name);
 	})();
 })();
