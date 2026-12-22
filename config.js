@@ -11,6 +11,7 @@ window.ourMods = {
 	fullscreenButton: true, // computers only: fullscreen button, and Esc opens the menu instead of leaving fullscreen
 	joystick: true, // phones and tablets: false brings back the W A S D buttons
 	joinFriend: true, // the "Join a friend" box on the main menu
+	worldCutscene: true, // the space cutscene when you create a singleplayer world
 	wispServer: "wss://anura.pro/", // for the "Wisp" button in Add Server; "" turns it off
 	separateWorlds: true, // keeps this game's worlds apart from the 1.8 game's, so it can't change them
 	settings: { // video settings, applied once; you can still change them in the game
