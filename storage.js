@@ -84,6 +84,30 @@
 		localStorage.setItem(DONE_KEY, "1");
 	}
 
+	// Sharing a world needs a relay. If the saved list has none that can do it (they
+	// can be deleted in the Relays menu), put the game's normal one back.
+	function fixRelays() {
+		const key = (opts.localStorageNamespace || "_eaglercraftX") + ".relay.list.v3";
+		const saved = localStorage.getItem(key);
+		if(!saved) return; // the game makes the normal list by itself
+		const normal = function(name, use) {
+			return { detected: use, private: false, address: "wss://relay.eaglercraft.net", capability: "auto", name: name };
+		};
+		let list = null;
+		try { list = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(saved), function(c) { return c.charCodeAt(0); }))); }catch(e) { /* broken */ }
+		if(!Array.isArray(list)) return; // not a list we understand, so leave it
+		const canShare = list.some(function(r) {
+			const use = r && (r.capability === "auto" ? r.detected : r.capability);
+			return use === "singleplayer" || use === "both";
+		});
+		if(canShare) return;
+		if(!list.length) list.push(normal("Java Edition", "multiplayer"));
+		list.unshift(normal("Eaglercraft Public", "singleplayer"));
+		let text = "";
+		for(const b of new TextEncoder().encode(JSON.stringify(list))) text += String.fromCharCode(b);
+		localStorage.setItem(key, btoa(text));
+	}
+
 	window.ourStorageReady = (async function() {
 		if(!window.ourMods.separateWorlds) return;
 		await copySettings();
@@ -93,5 +117,7 @@
 		// Keep using the shared storage, so no world goes missing. Tries again next time.
 		console.warn("Our mods: could not separate the worlds", e);
 		alert("Your worlds could not be copied, so this game is still sharing them with the 1.8 game.\n\nDon't open 1.8 worlds here. (" + (e && e.message || e) + ")");
+	}).then(fixRelays).catch(function(e) {
+		console.warn("Our mods: could not check the relays", e);
 	});
 })();
