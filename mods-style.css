@@ -182,3 +182,136 @@ html.touch #joinFriend input {
 	color: #FFFFA0;
 	outline: none;
 }
+
+/* Log in and create account */
+#accountScreen {
+	position: fixed;
+	inset: 0px;
+	z-index: 2147483647;
+	display: flex;
+	overflow: auto;
+	padding: 16px;
+	box-sizing: border-box;
+	background-color: #1B1D21;
+	font-family: sans-serif;
+	color: #F0F0F0;
+}
+
+#accountForm {
+	width: 100%;
+	max-width: 340px;
+	margin: auto;
+	padding: 24px;
+	box-sizing: border-box;
+	border-radius: 8px;
+	background-color: #2A2D33;
+}
+
+#accountForm h1 {
+	margin: 0px 0px 18px 0px;
+	font-size: 24px;
+}
+
+#accountForm label {
+	display: block;
+	margin: 0px 0px 6px 0px;
+	font-size: 14px;
+}
+
+#accountForm input[type="text"],
+#accountForm input[type="password"] {
+	width: 100%;
+	height: 42px;
+	margin: 0px 0px 14px 0px;
+	padding: 0px 10px;
+	box-sizing: border-box;
+	border: 1px solid #6B7079;
+	border-radius: 4px;
+	background-color: #1B1D21;
+	color: white;
+	font-size: 16px;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+#accountForm input:focus-visible,
+#accountForm button:focus-visible {
+	outline: 2px solid #8FB4FF;
+	outline-offset: 1px;
+}
+
+#againRow[hidden] {
+	display: none;
+}
+
+#stayRow input {
+	margin: 0px 6px 0px 0px;
+	vertical-align: middle;
+}
+
+#accountError {
+	min-height: 20px;
+	margin: 8px 0px;
+	font-size: 14px;
+	color: #FF9C9C;
+}
+
+#accountForm button {
+	width: 100%;
+	height: 44px;
+	margin: 0px 0px 8px 0px;
+	border: none;
+	border-radius: 4px;
+	background-color: #3B6FD8;
+	color: white;
+	font-size: 16px;
+	font-weight: bold;
+	cursor: pointer;
+}
+
+#accountForm button:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+#accountForm button.plain {
+	height: 36px;
+	background: none;
+	color: #A9C4FF;
+	font-size: 14px;
+	font-weight: normal;
+	text-decoration: underline;
+}
+
+#accountNote {
+	margin: 8px 0px 0px 0px;
+	font-size: 13px;
+	line-height: 1.4;
+	color: #C2C6CD;
+}
+
+#accountBar {
+	position: fixed;
+	z-index: 200;
+	top: 10px;
+	left: 10px;
+	padding: 6px 6px 6px 12px;
+	background-color: rgba(0, 0, 0, 0.6);
+	color: white;
+	font: bold 14px "Courier New", monospace;
+}
+
+#accountBar[hidden] {
+	display: none;
+}
+
+#accountBar button {
+	min-height: 32px;
+	margin-left: 6px;
+	padding: 0px 12px;
+	border: 2px solid black;
+	background-color: #6F6F6F;
+	color: white;
+	font: inherit;
+	cursor: pointer;
+}
