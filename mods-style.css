@@ -425,6 +425,21 @@ html.touch #joinFriend input {
 	background-color: #7A88C0;
 }
 
+/* Looking for a new planet: only what's brighter than the game's screen shows, so its buttons stay readable */
+#cutscene.search {
+	background: none;
+	mix-blend-mode: lighten;
+	pointer-events: none;
+}
+
+#cutscene.search.aside {
+	opacity: 0;
+}
+
+.spaceSearch canvas._eaglercraftX_canvas_element {
+	filter: contrast(1.4) brightness(1.1);
+}
+
 /* Planet menu */
 #cutscene.menu {
 	color: white;

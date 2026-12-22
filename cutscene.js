@@ -173,7 +173,7 @@
 		const skin = texture(start.skin, 64, 64, gl.NEAREST);
 
 		// ---- the planet: a cube of blocks with seas, beaches, hills and snow. Every world gets its own ----
-		function makePlanet(name) {
+		function makePlanet(name, dead) { // dead: a grey rock nobody would want to live on
 			let nameNumber = 11;
 			for(const c of name) nameNumber = (nameNumber * 31 + c.codePointAt(0)) % 100003;
 			seed = nameNumber + 1;
@@ -211,16 +211,21 @@
 					if(ground > 0.6) { high = 0.8; color = [0.07, 0.46, 0.10]; }
 					if(ground > 0.68) { high = 1.3; color = [0.50, 0.52, 0.56]; }
 					if(cold > 0.97 && ground > 0.42) { color = [0.88, 0.95, 1.0]; high = Math.max(high, 0.3); }
+					if(dead) {
+						const grey = ground < 0.4 ? 0.16 : ground < 0.56 ? 0.25 : 0.33;
+						color = [grey, grey * 0.96, grey * 1.02];
+						high = ground < 0.4 ? 0 : 0.35;
+					}
 					const shade = 0.88 + random() * 0.24;
 					tile(land, a, b, HALF, HALF + high, color.map((x) => x * shade));
-					if(noise(p[0] * 0.3 + 70, p[1] * 0.5 + 70, p[2] * 0.3 + 70) > 0.63) tile(fluff, a, b, HALF + 2.0, HALF + 2.35, [0.96, 0.98, 1]);
+					if(!dead && noise(p[0] * 0.3 + 70, p[1] * 0.5 + 70, p[2] * 0.3 + 70) > 0.63) tile(fluff, a, b, HALF + 2.0, HALF + 2.35, [0.96, 0.98, 1]);
 				}
 			}
 			return { land: mesh(land), clouds: mesh(fluff) };
 		}
 
 		const planets = {}; // made when first needed
-		const planetOf = (name) => planets[name] || (planets[name] = makePlanet(name));
+		const planetOf = (name, dead) => planets[name + !!dead] || (planets[name + !!dead] = makePlanet(name, dead));
 		if(!MENU) planetOf(start.name);
 
 		// ---- stars, dust and floating blocks ----
@@ -357,11 +362,37 @@
 			gl.disable(gl.BLEND);
 		}
 
+		let labelTexture = null, labelW = 0, labelH = 0;
+		function drawLabel(text, show) {
+			const k = Math.max(2, Math.round(Math.min(wantW / 190, wantH / 110)));
+			if(!labelTexture) {
+				paper.width = 130 * k;
+				paper.height = 12 * k;
+				barShown = "";
+				pen.imageSmoothingEnabled = false;
+				let w = 0;
+				for(const c of text) w += letters ? widths[c.charCodeAt(0)] : 6;
+				write(text, 65 - w / 2, 1, k, false);
+				labelW = paper.width;
+				labelH = paper.height;
+				labelTexture = texture(new Uint8Array(pen.getImageData(0, 0, labelW, labelH).data.buffer), labelW, labelH, sharp < 1 ? gl.LINEAR : gl.NEAREST);
+			}
+			const w = labelW / wantW, h = labelH * 2 / wantH;
+			gl.useProgram(flat.p);
+			gl.uniform4f(flat.u.box, -w, 0.62, w, 0.62 + h);
+			gl.uniform1f(flat.u.show, show);
+			gl.bindTexture(gl.TEXTURE_2D, labelTexture);
+			gl.enable(gl.BLEND);
+			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+			gl.disable(gl.BLEND);
+		}
+
 		// ---- one picture ----
 		const SUN = unit([-0.56, 0.3, -0.77]), FRONT = unit([-0.62, 0.52, 0.58]);
 		let time = 0, progress = 0, ready = false, dive = -1, travel = 0, ended = false;
 		// The menu: where each planet is on the screen, which one you point at, and which one you picked
-		let spots = start.spots || null, hover = -2, picked = -1, focus = 0, closing = false, flying = -1, away = 0, plusGrow = 0;
+		let spots = start.spots || null, hover = -2, picked = -1, focus = 0, closing = false, searching = !!start.search, search = searching ? 1 : 0, found = -1, flying = -1, away = 0, plusGrow = 0;
 		const homeName = start.name;
 		const mix3 = (a, b, k) => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
 		function draw() {
@@ -386,8 +417,9 @@
 				const w = tan * W / H, start0 = [2.1, 1.5, 4.7];
 				place = (spot, far) => [start0[0] + spot.x * w * far, start0[1] + spot.y * tan * far, start0[2] - far];
 				let eye0 = [start0[0] + Math.sin(time * 0.23) * 0.25, start0[1] + Math.sin(time * 0.31) * 0.15, start0[2]];
-				body0 = place(spots.player, spots.player.far);
-				facing = 2.62;
+				const looking = smooth(0, 1, search);
+				body0 = mix3(place(spots.player, spots.player.far), place(spots.searcher, spots.searcher.far), looking);
+				facing = mix(2.62, mix(2.95 + Math.sin(time * 0.55) * 0.5, 0.55, smooth(0, 0.5, found)), looking); // looks around, then at the planet
 				if(focus > 0 && spots.planets[picked]) { // closer to the planet you picked
 					const f = smooth(0, 1, focus), to = place(spots.planets[picked], 30 + picked * 3);
 					const left = (start0[2] - to[2]) * 0.58, m = spots.focusPlayer;
@@ -398,7 +430,7 @@
 				}
 				eye = mix3(eye0, eye, leave);
 				back = unit(mix3([0, 0, 1], back, leave));
-				sunAt = mix3(place(spots.sun, 130), sunAt, leave);
+				sunAt = mix3(mix3(place(spots.sun, 130), place(spots.searchSun, 130), looking), sunAt, leave);
 				sunSize = mix(15, 21, leave);
 				body0 = body0.map((x) => x * (1 - leave));
 				facing *= 1 - leave;
@@ -450,10 +482,10 @@
 			put(cube, all(move(...sunAt), turnY(0.5 + time * 0.05), turnX(0.35), size(sunSize, sunSize, sunSize)), [1, 0.98, 0.93], 1);
 			const spin = time * 0.11 * (1 - d * 0.7);
 			gl.uniform3f(solid.u.sun, ...FRONT); // lit from our side too, or we'd only see its dark half
-			const drawPlanet = (name, where, big, turned) => {
-				const p = planetOf(name), world = all(move(...where), turnX(0.5), turnY(spin + turned), size(big, big, big));
+			const drawPlanet = (name, where, big, turned, dead) => {
+				const p = planetOf(name, dead), world = all(move(...where), turnX(0.5), turnY(spin + turned), size(big, big, big));
 				put(p.land, world);
-				put(p.clouds, mul(world, turnY(Math.sin(time * 0.1) * 0.05)));
+				if(!dead) put(p.clouds, mul(world, turnY(Math.sin(time * 0.1) * 0.05)));
 			};
 			if(!MENU) drawPlanet(homeName, planetAt, 1, 0);
 			else {
@@ -462,12 +494,26 @@
 					if(!mine && leave > 0.98) return;
 					spot.grow = mix(spot.grow || 0, hover === i ? 1 : 0, 0.18);
 					to[1] += Math.sin(time * 0.7 + i * 2) * 0.12;
-					const big = spot.r * tan * far / 9.6 * (1 + spot.grow * 0.12);
+					let big = spot.r * tan * far / 9.6 * (1 + spot.grow * 0.12);
+					if(spot.fresh) { // the planet you just found pops up in a shower of sparks
+						const pop = clamp(found / 0.55);
+						big *= pop <= 0 ? 0 : 1 + 2.7 * Math.pow(pop - 1, 3) + 1.7 * Math.pow(pop - 1, 2);
+						const fly = clamp((found - 0.15) / 1.3);
+						if(fly > 0 && fly < 1) for(let k = 0; k < 22; ++k) {
+							const a = k * 2.4, up1 = 1 - 2 * (k + 0.5) / 22, out = Math.sqrt(1 - up1 * up1), dist = 3 + (1 - Math.pow(1 - fly, 3)) * (7 + k % 4), z = 0.55 * (1 - fly);
+							put(cube, all(move(to[0] + Math.cos(a) * out * dist, to[1] + up1 * dist, to[2] + Math.sin(a) * out * dist), turnY(a + time * 3), turnX(time * 2), size(z, z, z)), k % 2 ? [0.6, 1, 0.75] : [1, 0.95, 0.7], 1);
+						}
+					}else big *= 1 - smooth(0, 0.8, search);
+					if(big < 0.001) return;
 					drawPlanet(spot.name, mine ? mix3(to, planetAt, leave) : to, mine ? mix(big, 1, leave) : big * (1 - leave), i * 1.3);
 				});
-				if(leave < 0.98) { // the green plus for a new world
+				if(search > 0.01 && leave < 0.98) spots.rocks.forEach((spot, i) => { // not these ones...
+					const far = 34 + i * 5;
+					drawPlanet("rock" + i, place({ x: spot.x, y: spot.y + Math.sin(time * 0.5 + i * 2) * 0.02 }, far), spot.r * tan * far / 9.6 * smooth(0, 1, search) * (1 - leave), i * 2, true);
+				});
+				if(leave < 0.98 && search < 0.8) { // the green plus for a new world
 					plusGrow = mix(plusGrow, hover === -1 ? 1 : 0, 0.18);
-					const big = spots.plus.r * tan * 34 / 1.5 * (1 + plusGrow * 0.2) * (1 - leave), at = all(move(...place(spots.plus, 34)), turnY(Math.sin(time * 0.8) * 0.5), turnZ(Math.sin(time * 0.5) * 0.12));
+					const big = spots.plus.r * tan * 34 / 1.5 * (1 + plusGrow * 0.2) * (1 - leave) * (1 - smooth(0, 0.8, search)), at = all(move(...place(spots.plus, 34)), turnY(Math.sin(time * 0.8) * 0.5), turnZ(Math.sin(time * 0.5) * 0.12));
 					for(const [a, b] of [[3, 1], [1, 3]]) {
 						put(cube, all(at, size(a * big, b * big, big)), [0.10, 0.88, 0.42], 1);
 						put(cube, all(at, size(a * big * 0.8, b * big * (a > b ? 0.4 : 0.8) * (a > b ? 1 : 1), big * 1.1), size(a > b ? 1 : 0.5, 1, 1)), [0.8, 1, 0.88], 1);
@@ -493,11 +539,13 @@
 			gl.uniform3f(solid.u.sun, ...unit(mix3([-0.45, 0.6, 0.9], [Math.sin(angle - 0.7), 0.8, -Math.cos(angle - 0.7)], leave)));
 			const lean = mix(mix(0.22, MENU ? mix(0.12, 0.85, leave) : 0.85, swing), 1.35, smooth(0, 0.6, d));
 			const wave = Math.sin(time * 1.9), wave2 = Math.sin(time * 1.4 + 1);
-			const body = all(move(body0[0] + Math.sin(time * 0.8) * 0.12, body0[1] + Math.sin(time * 1.1) * 0.1 - rush, body0[2] - rush * 16), turnY(facing), turnZ(Math.sin(time * 0.7) * 0.16 + d * 1.2), turnX(-lean), size(0.115, 0.115, 0.115));
-			const wings = (MENU ? mix(0.75, 1.32, leave) : 1.32) - smooth(0.05, 0.6, d) * 0.95;
+			const body = all(move(body0[0] + Math.sin(time * 0.8) * 0.12, body0[1] + Math.sin(time * 1.1) * 0.1 - rush + (found > 0.3 && found < 1.5 ? Math.abs(Math.sin((found - 0.3) * 5.24)) * 0.35 : 0), body0[2] - rush * 16), turnY(facing), turnZ(Math.sin(time * 0.7) * 0.16 + d * 1.2), turnX(-lean), size(0.115, 0.115, 0.115));
+			const cheer = found < 0 ? 0 : smooth(0.25, 0.55, found) * (1 - smooth(1.5, 2.1, found));
+			const wings = mix((MENU ? mix(0.75, 1.32, leave) : 1.32) - smooth(0.05, 0.6, d) * 0.95, 2.75, cheer);
+			const peek = MENU ? smooth(0.3, 1, search) * (1 - smooth(0, 0.3, found)) : 0; // a hand above the eyes, to see far away
 			put(parts.body, body);
-			put(parts.head, all(body, move(0, 6, 0), turnX(lean * 0.62 + wave2 * 0.05), turnY(Math.sin(time * 0.5) * 0.18)));
-			put(parts.rightArm, all(body, move(4, 5, 0), turnZ(wings + wave * 0.12), turnX(0.12 + wave2 * 0.12)));
+			put(parts.head, all(body, move(0, 6, 0), turnX(lean * 0.62 + wave2 * 0.05), turnY(mix(Math.sin(time * 0.5) * 0.18, Math.sin(time * 1.25) * 0.6, peek))));
+			put(parts.rightArm, all(body, move(4, 5, 0), turnY(0.62 * peek), turnZ((wings + wave * 0.12) * (1 - peek)), turnX(mix(0.12 + wave2 * 0.12, 2.62, peek))));
 			put(parts.leftArm, all(body, move(-4, 5, 0), turnZ(-wings - wave2 * 0.12), turnX(0.12 + wave * 0.12)));
 			put(parts.rightLeg, all(body, move(2, -6, 0), turnZ(0.1), turnX(-0.16 + wave * 0.2)));
 			put(parts.leftLeg, all(body, move(-2, -6, 0), turnZ(-0.1), turnX(-0.16 - wave * 0.2)));
@@ -549,6 +597,7 @@
 			gl.uniform1f(finish.u.white, smooth(0.62, 0.97, d));
 			gl.uniform1f(finish.u.dark, smooth(0, 0.7, time));
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
+			if(found > 0.35 && found < 2.3) drawLabel("New planet found!", smooth(0.35, 0.6, found) * (1 - smooth(1.8, 2.3, found)));
 			if(dive < 0) drawBar("Flying to " + start.name, progress, MENU ? smooth(0.5, 1.2, away) : smooth(0.4, 1, time));
 			else drawBar("Entering the world", smooth(0, 0.85, d), 1 - smooth(0.75, 0.95, d));
 		}
@@ -561,6 +610,11 @@
 			last = now;
 			time += step;
 			if(MENU) focus = clamp(focus + (picked >= 0 && !closing ? step : -step) / 0.8);
+			if(searching) search = Math.min(1, search + step / 1.3);
+			if(found >= 0) {
+				found += step;
+				if(found > 1.7) flying = 0; // off we go
+			}
 			if(flying >= 0) away += step;
 			const clock = MENU ? away : time; // how long the flight has taken
 			travel += step * (dive < 0 ? (MENU ? mix(1.2, 14, smooth(0, 2, away)) : 9) : 9 + dive * 24);
@@ -590,6 +644,14 @@
 			if(message.type === "name" && message.name) { start.name = message.name; }
 			if(message.type === "stop") ended = true;
 			if(message.type === "spots") spots = message.spots;
+			if(message.type === "search") searching = true;
+			if(message.type === "found" && found < 0) {
+				start.name = message.name || start.name;
+				spots.planets = [Object.assign({ name: start.name, fresh: true }, spots.fresh)];
+				searching = true;
+				hover = -2;
+				found = 0;
+			}
 			if(message.type === "hover") hover = message.at;
 			if(message.type === "pick" && flying < 0) {
 				if(message.at >= 0 && message.at !== picked && focus > 0) focus = 0;
@@ -598,7 +660,7 @@
 				if(message.at >= 0) closing = false;
 			}
 			if(message.type === "fly") { start.name = message.name; picked = flying = message.at; closing = false; }
-			if(message.type === "jump") { time = message.time; if(message.away !== undefined) away = message.away; if(message.focus !== undefined) focus = message.focus; if(message.dive !== undefined) { progress = 1; dive = message.dive; } }
+			if(message.type === "jump") { time = message.time; if(message.found !== undefined) found = message.found; if(message.away !== undefined) away = message.away; if(message.focus !== undefined) focus = message.focus; if(message.dive !== undefined) { progress = 1; dive = message.dive; } }
 		};
 	}
 
@@ -727,7 +789,7 @@
 			const skin = await getSkin();
 			if(show !== me) return;
 			const start = Object.assign({ name: me.name || "your new world", font: new Blob([fromBase64(window.ourCutsceneData.font)], { type: "image/png" }) }, skin, pictureSize());
-			if(options) { start.menu = true; start.spots = me.spots(); }
+			if(options) { start.menu = true; start.search = me.mode === "search"; start.spots = me.spots(); }
 			const heard = function(what) {
 				if(what === "done") close(me);
 				else if(what !== "started") throw new Error(what);
@@ -781,6 +843,10 @@
 		if(me.closing) return;
 		me.closing = true;
 		if(show === me) show = null;
+		if(me.mode === "search") {
+			stopSearch(me);
+			now = true;
+		}
 		me.box.classList.add("leaving"); // fades out
 		if(me.box.contains(document.activeElement)) document.activeElement.blur();
 		setTimeout(function() {
@@ -840,32 +906,38 @@
 	const WIDE = {
 		sun: { x: 0.02, y: 0.62 }, plus: { x: -0.74, y: 0.42, r: 0.10 }, player: { x: 0.76, y: -0.14, far: 6.4 },
 		focus: { x: 0.36, y: 0.02 }, focusPlayer: { x: 0.80, y: -0.42, far: 6 },
+		searcher: { x: -0.73, y: -0.18, far: 7.6 }, searchSun: { x: 0.80, y: 0.66 }, fresh: { x: 0.26, y: 0.08, r: 0.26 },
+		rocks: [{ x: 0.76, y: -0.30, r: 0.15 }, { x: -0.84, y: 0.66, r: 0.08 }],
 		places: [{ x: 0.12, y: -0.16, r: 0.25 }, { x: -0.36, y: 0.12, r: 0.17 }, { x: 0.44, y: 0.42, r: 0.14 }, { x: -0.72, y: -0.32, r: 0.15 }, { x: -0.28, y: -0.46, r: 0.13 }]
 	};
 	const TALL = {
 		sun: { x: -0.1, y: 0.80 }, plus: { x: -0.56, y: 0.52, r: 0.055 }, player: { x: 0.5, y: -0.62, far: 10.5 },
 		focus: { x: 0, y: 0.34 }, focusPlayer: { x: 0.62, y: 0.02, far: 9 },
+		searcher: { x: 0.02, y: -0.44, far: 13 }, searchSun: { x: 0.6, y: 0.86 }, fresh: { x: 0.2, y: 0.22, r: 0.14 },
+		rocks: [{ x: 0.7, y: -0.12, r: 0.055 }, { x: -0.72, y: -0.62, r: 0.06 }],
 		places: [{ x: -0.02, y: 0.16, r: 0.12 }, { x: 0.55, y: 0.5, r: 0.075 }, { x: -0.52, y: -0.2, r: 0.085 }, { x: 0.5, y: -0.16, r: 0.075 }]
 	};
 	const SHORT = { // phones held sideways
 		sun: { x: 0.04, y: 0.9 }, plus: { x: -0.84, y: 0.28, r: 0.13 }, player: { x: 0.83, y: -0.1, far: 6.6 },
 		focus: { x: 0.36, y: 0.02 }, focusPlayer: { x: 0.80, y: -0.42, far: 6 },
+		searcher: { x: -0.78, y: -0.14, far: 7.2 }, searchSun: { x: 0.86, y: 0.62 }, fresh: { x: 0.26, y: 0.04, r: 0.28 },
+		rocks: [{ x: 0.80, y: -0.34, r: 0.17 }, { x: -0.88, y: 0.72, r: 0.08 }],
 		places: [{ x: -0.52, y: 0.26, r: 0.25 }, { x: -0.17, y: 0.26, r: 0.22 }, { x: 0.18, y: 0.26, r: 0.22 }, { x: 0.52, y: 0.26, r: 0.2 }]
 	};
+	function layout() { return window.innerWidth < window.innerHeight ? TALL : window.innerHeight < 430 ? SHORT : WIDE; }
 	function openMenu(worlds) {
 		play("", { setUp: function(me) {
 			const box = me.box;
 			let page = 0, picked = -1; // picked counts from the first world on this page
 			me.menu = true;
+			me.mode = "menu";
 			me.skip.hidden = true;
 			box.classList.add("menu");
-			const layout = function() { return window.innerWidth < window.innerHeight ? TALL : window.innerHeight < 430 ? SHORT : WIDE; };
 			const perPage = function() { return layout().places.length; };
 			const here = function() { return worlds.slice(page * perPage(), (page + 1) * perPage()); };
 			me.spots = function() {
 				const l = layout();
-				return { sun: l.sun, plus: l.plus, player: l.player, focus: l.focus, focusPlayer: l.focusPlayer,
-					planets: here().map(function(w, i) { return Object.assign({ name: w.folder }, l.places[i]); }) };
+				return Object.assign({}, l, { places: null, planets: me.mode === "search" ? [] : here().map(function(w, i) { return Object.assign({ name: w.folder }, l.places[i]); }) });
 			};
 			const title = element("h1", "spaceTitle", "Choose a world");
 			const map = element("div", "spaceMap");
@@ -992,12 +1064,43 @@
 			}
 			me.resized = function() {
 				if(me.flying) return;
+				if(me.mode === "search") return me.tell({ type: "spots", spots: me.spots() });
 				if(picked >= 0) unpick();
 				page = Math.min(page, Math.ceil(worlds.length / perPage()) - 1);
 				me.tell({ type: "spots", spots: me.spots() });
 				draw();
 			};
 		} });
+	}
+
+	// ==== LOOKING FOR A NEW PLANET ====
+	// On the game's Create New World screen, space goes behind its buttons (they all still work).
+	function startSearch() {
+		if(show && show.mode === "menu") { // carry on from the planets
+			show.mode = "search";
+			show.tell({ type: "search" });
+		}else play("", { setUp: function(me) {
+			me.menu = true;
+			me.mode = "search";
+			me.skip.hidden = true;
+			me.spots = function() { return Object.assign({}, layout(), { places: null, planets: [] }); };
+			me.resized = function() { if(!me.flying) me.tell({ type: "spots", spots: me.spots() }); };
+		} });
+		show.box.classList.add("search");
+		document.documentElement.classList.add("spaceSearch");
+	}
+	function stopSearch(me) { // the picture covers the game again
+		me.box.classList.remove("search", "aside");
+		document.documentElement.classList.remove("spaceSearch");
+	}
+	function foundPlanet(name) {
+		const me = show;
+		stopSearch(me);
+		me.mode = "flying";
+		me.flying = me.left = true;
+		me.name = name;
+		me.skip.hidden = false;
+		me.tell({ type: "found", name: name });
 	}
 
 	// ==== WHEN TO SHOW IT ====
@@ -1032,8 +1135,15 @@
 		if(name !== before) screenSince = performance.now();
 		if(name === "TitleScreen") plainList = joiningFriend = false;
 
-		if(show && show.menu && !show.flying) {
-			if(!MENUS.test(name)) close(show);
+		if(show && show.mode === "search") {
+			if(/^(TitleScreen|SelectWorldScreen|EaglerCreateWorldSelectionScreen)$/.test(name)) close(show); // cancelled
+			else {
+				const aside = !/^(CreateWorldScreen|GenericMessageScreen|ProgressScreen|)$/.test(name); // game rules and so on need the whole screen
+				show.box.classList.toggle("aside", aside);
+				document.documentElement.classList.toggle("spaceSearch", !aside);
+			}
+		}else if(show && show.menu && !show.flying) {
+			if(name !== "CreateWorldScreen" && !MENUS.test(name)) close(show);
 		}else if(show) {
 			if(name === "") {
 				show.ready = true;
@@ -1044,11 +1154,16 @@
 			if(show) return;
 		}
 
-		if(name === "CreateWorldScreen") { making = true; newName = ""; }
+		if(name === "CreateWorldScreen") {
+			making = true;
+			newName = "";
+			if(!show || show.mode === "menu") startSearch();
+		}
 		else if(name === "" || /^(TitleScreen|SelectWorldScreen|EaglerCreateWorldSelectionScreen)$/.test(name)) making = false;
 		else if(making && /^(EaglerIntegratedServerBusyScreen|LevelLoadingScreen)$/.test(name)) {
 			making = false;
-			play(newName);
+			if(show && show.mode === "search") foundPlanet(newName);
+			else play(newName);
 		}
 		if(name === "SelectWorldScreen" || name === "EaglerIntegratedServerStartupScreen" && before === "TitleScreen") maybeOpenMenu();
 	});
@@ -1056,7 +1171,7 @@
 	// The game tells its world maker the new world's name; listen in so the bar can show it
 	const post = Worker.prototype.postMessage;
 	Worker.prototype.postMessage = function(m) {
-		if((making || (show && !show.menu && !show.name)) && m && m.ch === "~!IPC" && m.dat) {
+		if((making || (show && show.mode !== "menu" && !show.name)) && m && m.ch === "~!IPC" && m.dat) {
 			try {
 				const b = m.dat instanceof ArrayBuffer ? new Uint8Array(m.dat) : new Uint8Array(m.dat.buffer, m.dat.byteOffset, m.dat.byteLength);
 				const length = b[1] << 8 | b[2];
@@ -1075,7 +1190,7 @@
 	// Keys and clicks must not reach the game behind the picture
 	for(const type of ["keydown", "keypress", "mousedown", "mousemove", "wheel", "pointerdown", "pointermove", "touchstart", "touchmove"]) {
 		window.addEventListener(type, function(e) {
-			if(!show || passing) return;
+			if(!show || passing || show.mode === "search") return;
 			if(type === "keydown" && (e.code === "F11" || e.code === "F12" || e.ctrlKey || e.metaKey)) return;
 			e.stopImmediatePropagation();
 			const menu = show.menu && !show.flying;
@@ -1089,9 +1204,9 @@
 	window.addEventListener("resize", function() {
 		if(!show) return;
 		show.tell(Object.assign({ type: "size" }, pictureSize()));
-		if(show.resized) show.resized();
+		if(show && show.resized) show.resized();
 	});
-	window.ourCutscene = { play: play, openMenu: openMenu, close: function() { if(show) close(show); }, send: function(m) { if(show) show.tell(m); } }; // for testing from the console
+	window.ourCutscene = { play: play, openMenu: openMenu, startSearch: startSearch, foundPlanet: foundPlanet, close: function() { if(show) close(show); }, send: function(m) { if(show) show.tell(m); } }; // for testing from the console
 })();
 
 // The skins you can pick in the game and its letters, packed. No need to edit this part.
