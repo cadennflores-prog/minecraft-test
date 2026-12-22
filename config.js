@@ -6,6 +6,7 @@ window.ourMods = {
 	resolutionScale: 0.75, // computers only: 1 = sharpest, 0.75 = faster, 0.5 = fastest but blocky
 	joystick: true, // phones and tablets: false brings back the W A S D buttons
 	joinFriend: true, // the "Join a friend" box on the main menu
+	wispServer: "wss://anura.pro/", // for the "Wisp" button in Add Server; "" turns it off
 	separateWorlds: true, // keeps this game's worlds apart from the 1.8 game's, so it can't change them
 	settings: { // video settings, applied once; you can still change them in the game
 		graphicsPreset: '"custom"', // so the game keeps the choices below
