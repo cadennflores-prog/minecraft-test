@@ -1,0 +1,156 @@
+/* Join a friend box on the main menu */
+#joinFriend {
+	position: fixed;
+	z-index: 200;
+	box-sizing: border-box;
+	padding: 14px;
+	border: 2px solid black;
+	background-color: rgba(0, 0, 0, 0.6);
+	color: white;
+	font-family: "Courier New", monospace;
+	font-weight: bold;
+	font-size: 15px;
+	text-align: center;
+	text-shadow: 2px 2px 0px #3F3F3F;
+}
+
+#joinFriend[hidden] {
+	display: none;
+}
+
+#joinFriend label {
+	display: block;
+}
+
+#joinFriend input,
+#joinFriend button {
+	box-sizing: border-box;
+	width: 100%;
+	height: 40px;
+	margin: 10px 0px 0px 0px;
+	border-radius: 0px;
+	font: inherit;
+}
+
+#joinFriend input {
+	padding: 0px 8px;
+	border: 2px solid #A0A0A0;
+	background-color: black;
+	color: white;
+	user-select: text;
+}
+
+#joinFriend input::placeholder {
+	color: #A0A0A0;
+}
+
+#joinFriend button {
+	border: 2px solid black;
+	background-color: #6F6F6F;
+	box-shadow: inset 2px 2px 0px #A8A8A8, inset -2px -2px 0px #565656;
+	color: white;
+	text-shadow: inherit;
+	cursor: pointer;
+}
+
+#joinFriend button:hover,
+#joinFriend button:focus-visible {
+	background-color: #7E88BF;
+	color: #FFFFA0;
+	outline: none;
+}
+
+#joinFriend input:focus {
+	border-color: white;
+	outline: none;
+}
+
+#joinMessage {
+	margin: 0px;
+	color: #FF7777;
+}
+
+#joinMessage:not(:empty) {
+	margin-top: 10px;
+}
+
+/* Small windows: just a button until it is clicked */
+#joinToggle {
+	display: none;
+}
+
+#joinFriend.small {
+	padding: 0px;
+	border: none;
+	background: none;
+}
+
+#joinFriend.small #joinToggle {
+	display: block;
+	margin: 0px;
+}
+
+#joinFriend.small label {
+	display: none;
+}
+
+#joinFriend.small #joinFields {
+	display: none;
+}
+
+#joinFriend.small.open #joinFields {
+	display: block;
+	padding: 14px;
+	border: 2px solid black;
+	background-color: rgba(0, 0, 0, 0.9);
+}
+
+/* Phones and tablets */
+html.touch,
+html.touch body {
+	overscroll-behavior: none; /* no pull-to-refresh or swipe-back in the middle of a game */
+	touch-action: manipulation; /* no double-tap zoom */
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
+html.touch #joinFriend input {
+	font-size: 16px; /* smaller text makes iPhones zoom in */
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+#stickBase {
+	position: fixed;
+	z-index: 150;
+	box-sizing: border-box;
+	border: 3px solid #8A8A8A;
+	border-radius: 50%;
+	background-color: #26282B; /* solid, to cover the W A S D buttons */
+	touch-action: none;
+}
+
+#stickBase[hidden] {
+	display: none;
+}
+
+#stickBase.held {
+	border-color: white;
+}
+
+#stickBase.run {
+	border-color: #7CFC6A;
+}
+
+#stickKnob {
+	position: absolute;
+	inset: 0px;
+	width: 46%;
+	height: 46%;
+	margin: auto;
+	border-radius: 50%;
+	background-color: #E6E6E6;
+	box-shadow: 0px 2px 6px rgba(0, 0, 0, 0.5);
+	pointer-events: none;
+}
